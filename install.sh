@@ -46,6 +46,7 @@ TOOL_CMDS=(
     "docflix-whisper:whisper_transcriber"
     "docflix-info:media_info"
     "docflix-trailer:trailer_downloader"
+    "docflix-extract:sub_ripper"
 )
 
 #───────────────────────────────────────────────────────────────────────────────
@@ -106,6 +107,13 @@ uninstall() {
     if [[ -f "$rename_desktop" ]]; then
         rm -f "$rename_desktop"
         success "Removed desktop entry: $rename_desktop"
+    fi
+
+    # Remove the Nemo right-click action for the Sub Extractor
+    local extract_action="$HOME/.local/share/nemo/actions/docflix-extract.nemo_action"
+    if [[ -f "$extract_action" ]]; then
+        rm -f "$extract_action"
+        success "Removed Nemo action: $extract_action"
     fi
 
     if [[ -f "$ICON_FILE" ]]; then
@@ -430,6 +438,27 @@ EOF
 chmod +x "$RENAME_DESKTOP"
 success "Desktop entry created: $RENAME_DESKTOP"
 
+# Nemo right-click action: "Extract Subtitles…" on a folder opens the
+# Sub Extractor with every video under it already loaded (scanned recursively).
+# A Nemo action, not an "Open with" entry, so it sits directly on the menu.
+# Folders only: Nemo's "dir" must be the sole Extensions entry, and Icon-Name must
+# be a theme icon name (a file path is ignored).
+if command -v nemo &>/dev/null; then
+    NEMO_ACTIONS="$HOME/.local/share/nemo/actions"
+    mkdir -p "$NEMO_ACTIONS"
+    cat > "$NEMO_ACTIONS/docflix-extract.nemo_action" <<EOF
+[Nemo Action]
+Name=Extract Subtitles…
+Comment=Open the Docflix Sub Extractor with %N
+Exec=$BIN_DIR/docflix-extract %F
+Icon-Name=media-optical
+Selection=notnone
+Extensions=dir;
+Quote=double
+EOF
+    success "Nemo action created: Extract Subtitles… (right-click a folder)"
+fi
+
 # Refresh the desktop database so the app appears in the launcher
 if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
@@ -479,6 +508,7 @@ echo "    • docflix-media    Docflix Media Processor"
 echo "    • docflix-scale    Docflix Media Rescale"
 echo "    • docflix-whisper  Docflix Whisper Transcriber"
 echo "    • docflix-info    Docflix Media Details"
+echo "    • docflix-extract  Docflix Sub Extractor  (Nemo: right-click a folder → Extract Subtitles…)"
 echo ""
 echo "  To uninstall:"
 echo "    $SCRIPT_DIR/install.sh --uninstall"

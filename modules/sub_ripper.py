@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import time as _time
@@ -135,8 +136,9 @@ def _play_done_sound():
 # Main window
 # ═══════════════════════════════════════════════════════════════════
 
-def open_sub_ripper(app):
-    """Open the Sub Extractor window."""
+def open_sub_ripper(app, initial_paths=None):
+    """Open the Sub Extractor window. initial_paths: files/folders to load at
+    once (Nemo's right-click "Extract Subtitles…" passes them via docflix-extract)."""
     win = tk.Toplevel(app.root)
     win.withdraw()
     win.title("Docflix Sub Extractor")
@@ -501,6 +503,25 @@ def open_sub_ripper(app):
                     file_paths.append(str(fp))
         if file_paths:
             _add_files_threaded(file_paths, "file(s) from folder")
+
+    def _collect_paths(paths):
+        """Files and folders → the video/.idx files to load, folders scanned
+        recursively, hidden dirs skipped. Shared by drag-and-drop and the
+        command line (Nemo's "Extract Subtitles…"), so both behave the same."""
+        file_paths = []
+        for p in paths:
+            if os.path.isfile(p):
+                fext = os.path.splitext(p)[1].lower()
+                if fext in VIDEO_EXTENSIONS or fext == '.idx':
+                    file_paths.append(p)
+            elif os.path.isdir(p):
+                for ext in list(VIDEO_EXTENSIONS) + ['.idx']:
+                    for fp in Path(p).rglob(f'*{ext}'):
+                        if fp.is_file() and not any(
+                                part.startswith('.')
+                                for part in fp.relative_to(p).parts):
+                            file_paths.append(str(fp))
+        return file_paths
 
     def _remove_selected():
         sel = tree.selection()
@@ -1541,19 +1562,7 @@ def open_sub_ripper(app):
                 except Exception:
                     paths = [p for p in raw.split() if p]
 
-            file_paths = []
-            for p in paths:
-                if os.path.isfile(p):
-                    fext = os.path.splitext(p)[1].lower()
-                    if fext in VIDEO_EXTENSIONS or fext == '.idx':
-                        file_paths.append(p)
-                elif os.path.isdir(p):
-                    for ext in list(VIDEO_EXTENSIONS) + ['.idx']:
-                        for fp in Path(p).rglob(f'*{ext}'):
-                            if fp.is_file() and not any(
-                                    part.startswith('.')
-                                    for part in fp.relative_to(p).parts):
-                                file_paths.append(str(fp))
+            file_paths = _collect_paths(paths)
             if file_paths:
                 _add_files_threaded(file_paths,
                                     "file(s) via drag-and-drop")
@@ -1630,6 +1639,15 @@ def open_sub_ripper(app):
          "and bitmap subtitle OCR (PGS/VobSub/DVB)", 'INFO')
     _log("Tip: drag and drop video files onto this window", 'INFO')
 
+    if initial_paths:
+        file_paths = _collect_paths(initial_paths)
+        if file_paths:
+            _add_files_threaded(file_paths, "file(s) from the file manager")
+        else:
+            _log("No video files found in: " + ", ".join(
+                os.path.basename(str(p).rstrip('/')) or str(p)
+                for p in initial_paths), 'WARNING')
+
 
 # ═══════════════════════════════════════════════════════════════════
 # Standalone entry point
@@ -1647,7 +1665,7 @@ def main():
 
     app._standalone_mode = True
     root.withdraw()
-    open_sub_ripper(app)
+    open_sub_ripper(app, initial_paths=[a for a in sys.argv[1:] if os.path.exists(a)])
 
     root.mainloop()
 
