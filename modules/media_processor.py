@@ -9,6 +9,7 @@ muxing, and parallel processing — all without re-encoding.
 from datetime import datetime
 import json
 import os
+import sys
 from pathlib import Path
 import re
 import shutil
@@ -153,7 +154,9 @@ def _is_commentary(info):
     return any(word in title for word in _COMMENTARY_WORDS)
 
 
-def open_media_processor(app):
+def open_media_processor(app, initial_paths=None):
+        # initial_paths: files/folders to load at once (Nemo's "Open With →
+        # Docflix Media Processor" passes them via docflix-media).
         import time as _time
         import tempfile
         import threading
@@ -2549,6 +2552,22 @@ def open_media_processor(app):
         def _stop_processing():
             mp_stop[0] = True
 
+        def _collect_paths(paths):
+            """Files and folders → the video files to load (folders scanned
+            recursively, hidden dirs skipped). Shared by drag-and-drop and the
+            command line (Nemo's "Open With → Docflix Media Processor")."""
+            file_paths = []
+            for p in paths:
+                if os.path.isfile(p) and os.path.splitext(p)[1].lower() in VIDEO_EXTENSIONS:
+                    file_paths.append(p)
+                elif os.path.isdir(p):
+                    for ext in VIDEO_EXTENSIONS:
+                        for fp in Path(p).rglob(f'*{ext}'):
+                            if fp.is_file() and not any(
+                                    part.startswith('.') for part in fp.relative_to(p).parts):
+                                file_paths.append(str(fp))
+            return file_paths
+
         # ── Drag and drop support ──
         try:
             win.drop_target_register('DND_Files')
@@ -2582,16 +2601,7 @@ def open_media_processor(app):
                         paths = [p for p in raw.split() if p]
 
                 # Collect all file paths first (fast), then probe in background
-                file_paths = []
-                for p in paths:
-                    if os.path.isfile(p) and os.path.splitext(p)[1].lower() in VIDEO_EXTENSIONS:
-                        file_paths.append(p)
-                    elif os.path.isdir(p):
-                        for ext in VIDEO_EXTENSIONS:
-                            for fp in Path(p).rglob(f'*{ext}'):
-                                if fp.is_file() and not any(
-                                        part.startswith('.') for part in fp.relative_to(p).parts):
-                                    file_paths.append(str(fp))
+                file_paths = _collect_paths(paths)
                 if file_paths:
                     _add_files_threaded(file_paths, "file(s) via drag-and-drop")
 
@@ -2682,6 +2692,15 @@ def open_media_processor(app):
         else:
             _log(f"Subtitle matching: *.{opt_sub_lang.get()}.srt / *.{opt_sub_lang.get()}.forced.srt", 'INFO')
 
+        if initial_paths:
+            file_paths = _collect_paths(initial_paths)
+            if file_paths:
+                _add_files_threaded(file_paths, "file(s) from the file manager")
+            else:
+                _log("No video files found in: " + ", ".join(
+                    os.path.basename(str(p).rstrip('/')) or str(p)
+                    for p in initial_paths), 'WARNING')
+
     # ── TV Show Renamer ────────────────────────────────────────────────────
 
 
@@ -2697,7 +2716,7 @@ def main():
 
     app._standalone_mode = True
     root.withdraw()
-    open_media_processor(app)
+    open_media_processor(app, initial_paths=[a for a in sys.argv[1:] if os.path.exists(a)])
 
     root.mainloop()
 

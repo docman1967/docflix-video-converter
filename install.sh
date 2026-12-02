@@ -109,11 +109,13 @@ uninstall() {
         success "Removed desktop entry: $rename_desktop"
     fi
 
-    # Remove the Nemo right-click actions + "Open with" entry for the Sub Extractor
+    # Remove the Nemo right-click actions + "Open with" entries for the Sub Extractor
+    # and the Media Processor
     local extract_item
     for extract_item in "$HOME/.local/share/nemo/actions/docflix-extract.nemo_action" \
                         "$HOME/.local/share/nemo/actions/docflix-extract-files.nemo_action" \
-                        "$DESKTOP_DIR/docflix-extract.desktop"; do
+                        "$DESKTOP_DIR/docflix-extract.desktop" \
+                        "$DESKTOP_DIR/docflix-media.desktop"; do
         if [[ -f "$extract_item" ]]; then
             rm -f "$extract_item"
             success "Removed: $extract_item"
@@ -495,6 +497,27 @@ NoDisplay=true
 EOF
 chmod +x "$EXTRACT_DESKTOP"
 success "Desktop entry created: $EXTRACT_DESKTOP"
+
+# Media Processor .desktop file (for "Open with" on video files and folders:
+# mux encoded videos with their subtitles — Tony, 12-02)
+MEDIA_DESKTOP="$DESKTOP_DIR/docflix-media.desktop"
+cat > "$MEDIA_DESKTOP" <<EOF
+[Desktop Entry]
+Name=Docflix Media Processor
+Comment=Mux subtitles into videos, convert audio, strip chapters and tags
+Exec=$BIN_DIR/docflix-media %F
+Terminal=false
+Type=Application
+Icon=$ICON_FILE
+Categories=AudioVideo;Video;
+Keywords=mux;subtitle;audio;process;media;
+MimeType=video/x-matroska;video/mp4;video/x-msvideo;video/quicktime;video/x-ms-wmv;video/x-flv;video/webm;video/mp2t;inode/directory;
+StartupNotify=false
+StartupWMClass=docflix
+NoDisplay=true
+EOF
+chmod +x "$MEDIA_DESKTOP"
+success "Desktop entry created: $MEDIA_DESKTOP"
 
 # Refresh the desktop database so the app appears in the launcher
 if command -v update-desktop-database &>/dev/null; then
