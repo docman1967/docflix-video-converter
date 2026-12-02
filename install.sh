@@ -109,12 +109,16 @@ uninstall() {
         success "Removed desktop entry: $rename_desktop"
     fi
 
-    # Remove the Nemo right-click action for the Sub Extractor
-    local extract_action="$HOME/.local/share/nemo/actions/docflix-extract.nemo_action"
-    if [[ -f "$extract_action" ]]; then
-        rm -f "$extract_action"
-        success "Removed Nemo action: $extract_action"
-    fi
+    # Remove the Nemo right-click actions + "Open with" entry for the Sub Extractor
+    local extract_item
+    for extract_item in "$HOME/.local/share/nemo/actions/docflix-extract.nemo_action" \
+                        "$HOME/.local/share/nemo/actions/docflix-extract-files.nemo_action" \
+                        "$DESKTOP_DIR/docflix-extract.desktop"; do
+        if [[ -f "$extract_item" ]]; then
+            rm -f "$extract_item"
+            success "Removed: $extract_item"
+        fi
+    done
 
     if [[ -f "$ICON_FILE" ]]; then
         rm -f "$ICON_FILE"
@@ -457,7 +461,40 @@ Extensions=dir;
 Quote=double
 EOF
     success "Nemo action created: Extract Subtitles… (right-click a folder)"
+    # Same entry for video files (Tony, 12-02: he right-clicked a video and it wasn't
+    # there). A second action, because one action can't cover "dir" and extensions.
+    cat > "$NEMO_ACTIONS/docflix-extract-files.nemo_action" <<EOF
+[Nemo Action]
+Name=Extract Subtitles…
+Comment=Open the Docflix Sub Extractor with %N
+Exec=$BIN_DIR/docflix-extract %F
+Icon-Name=media-optical
+Selection=notnone
+Extensions=mkv;mp4;avi;mov;wmv;flv;webm;ts;m2ts;mts;
+Quote=double
+EOF
+    success "Nemo action created: Extract Subtitles… (right-click video files)"
 fi
+
+# Sub Extractor .desktop file (for "Open with" on video files)
+EXTRACT_DESKTOP="$DESKTOP_DIR/docflix-extract.desktop"
+cat > "$EXTRACT_DESKTOP" <<EOF
+[Desktop Entry]
+Name=Docflix Sub Extractor
+Comment=Extract embedded, closed-caption and bitmap (OCR) subtitles
+Exec=$BIN_DIR/docflix-extract %F
+Terminal=false
+Type=Application
+Icon=$ICON_FILE
+Categories=AudioVideo;Video;
+Keywords=subtitle;extract;srt;ocr;cc;
+MimeType=video/x-matroska;video/mp4;video/x-msvideo;video/quicktime;video/x-ms-wmv;video/x-flv;video/webm;video/mp2t;inode/directory;
+StartupNotify=false
+StartupWMClass=docflix
+NoDisplay=true
+EOF
+chmod +x "$EXTRACT_DESKTOP"
+success "Desktop entry created: $EXTRACT_DESKTOP"
 
 # Refresh the desktop database so the app appears in the launcher
 if command -v update-desktop-database &>/dev/null; then
