@@ -6965,6 +6965,13 @@ class VideoConverterApp:
                         paths.append(raw[i:end])
                         i = end + 1
 
+        self.add_paths(paths)
+
+    def add_paths(self, paths, source_label="file(s) via drag & drop"):
+        """Add files/folders exactly as a drag-and-drop does: folders scanned
+        recursively, each file keeps its own folder, subtitles attach to videos.
+        Shared by on_drop and the single-instance handover (2026-12-02), so a
+        right-click "Open in Docflix Media Suite" behaves like dragging it in."""
         # Dropped files join the probe queue whatever it's doing — see open_files.
 
         # Separate dropped paths into video files and subtitle files
@@ -7020,7 +7027,7 @@ class VideoConverterApp:
                 self.add_log(f"Could not match subtitle(s): {names} — select a video file first.", 'WARNING')
             return
 
-        self._add_files_threaded(video_paths, sub_paths, source_label="file(s) via drag & drop")
+        self._add_files_threaded(video_paths, sub_paths, source_label=source_label)
 
     def _add_file_to_list(self, filepath):
         """Add a single file to the list if not already present. Returns 1 if added, 0 if skipped."""
@@ -10541,6 +10548,100 @@ def _configure_dpi_scaling(root):
         pass
 
 
+# ── Single instance (Tony, 2026-12-02) ────────────────────────────────────────
+# "Open in Docflix Media Suite" used to start a NEW Suite every time. Now a Suite
+# started WITH files first looks for one already running on the SAME screen
+# (socket keyed on $DISPLAY) and hands the files over: that Suite adds them exactly
+# like a drag-and-drop and comes to the front; the new one exits. Same screen only,
+# on purpose: a Suite left open on the home monitors must not swallow files sent
+# from an xpra session in Georgia. A plain launch (no files) still opens a new one.
+def _suite_socket_path():
+    disp = re.sub(r'[^A-Za-z0-9_.-]', '_', os.environ.get('DISPLAY', 'nodisplay'))
+    base = Path(os.environ.get('XDG_RUNTIME_DIR') or Path.home() / '.cache') / 'docflix'
+    base.mkdir(parents=True, exist_ok=True)
+    return base / f'suite-{disp}.sock'
+
+
+def _handoff_to_running_suite(paths):
+    """True if a running Suite on this screen accepted the paths."""
+    import socket
+    sock_path = _suite_socket_path()
+    if not sock_path.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(str(sock_path))
+            s.sendall((json.dumps({'paths': [str(Path(p).resolve()) for p in paths]}) + '\n').encode())
+            return s.recv(16).startswith(b'ok')
+    except OSError:
+        # Nobody listening: a crashed Suite left its socket behind. Clear it so
+        # this Suite can take over.
+        try:
+            sock_path.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def _serve_handoffs(app, root):
+    """Listen for paths from later launches; add them on the Tk thread."""
+    import socket, atexit
+    sock_path = _suite_socket_path()
+    try:
+        if sock_path.exists():
+            sock_path.unlink()
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        os.chmod(sock_path, 0o600)
+        srv.listen(4)
+    except OSError as e:
+        app.add_log(f"Single-instance listener unavailable ({e}); "
+                    "'Open in' will start new windows.", 'WARNING')
+        return
+
+    def _cleanup():
+        try:
+            # Only remove it if it is still OURS (a newer Suite may have replaced it).
+            if sock_path.exists() and sock_path.stat().st_ino == ino:
+                sock_path.unlink()
+        except OSError:
+            pass
+    ino = sock_path.stat().st_ino
+    atexit.register(_cleanup)
+
+    def _accept_loop():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            with conn:
+                try:
+                    conn.settimeout(5)
+                    data = b''
+                    while not data.endswith(b'\n') and len(data) < 1_000_000:
+                        chunk = conn.recv(65536)
+                        if not chunk:
+                            break
+                        data += chunk
+                    paths = json.loads(data.decode() or '{}').get('paths', [])
+                    conn.sendall(b'ok\n')
+                except Exception:
+                    continue
+
+            def _take(paths=paths):
+                try:
+                    root.deiconify(); root.lift(); root.focus_force()
+                except Exception:
+                    pass
+                if paths:
+                    app.add_paths(paths, source_label="file(s) from the file manager")
+            root.after(0, _take)
+
+    threading.Thread(target=_accept_loop, daemon=True, name='suite-handoff').start()
+
+
 def main():
     """Main entry point"""
     # ── Info flags (print and exit) ──
@@ -10569,6 +10670,13 @@ def main():
         faulthandler.enable()          # -> stderr -> logs/video_converter_*.log
     except Exception:
         pass
+
+    # Single instance: started with files and a Suite is already open on this
+    # screen? Hand them over and get out of the way.
+    cli_paths = [a for a in sys.argv[1:] if os.path.exists(a)]
+    if cli_paths and _handoff_to_running_suite(cli_paths):
+        print(f"Handed {len(cli_paths)} item(s) to the running {APP_NAME}.")
+        sys.exit(0)
 
     root = TkinterDnD.Tk(className='docflix') if HAS_DND else tk.Tk(className='docflix')
 
@@ -10696,20 +10804,19 @@ def main():
     # Now show it — single, clean appearance on the right monitor
     root.deiconify()
 
-    # Add files passed as command-line arguments (e.g. from "Open with" in file manager)
-    if len(sys.argv) > 1:
-        added = 0
-        for arg in sys.argv[1:]:
-            p = Path(arg)
-            if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS:
-                added += app._add_file_to_list(str(p))
-            elif p.is_dir():
-                # If a directory is passed, set it as working dir and scan
-                app.working_dir = p
-                app.refresh_files()
-                break
-        if added:
-            app.add_log(f"Added {added} file(s) from command line", 'INFO')
+    # Later "Open in Docflix Media Suite" launches on this screen hand their files here.
+    _serve_handoffs(app, root)
+
+    # Add files passed as command-line arguments (e.g. from "Open with" in file manager).
+    # ONE folder alone keeps the old behaviour (it becomes the working folder).
+    # Anything else (several folders, folders + files) is added like a drag-and-drop,
+    # so TV + Movies opened together run as one batch, each in its own folder.
+    if cli_paths:
+        if len(cli_paths) == 1 and Path(cli_paths[0]).is_dir():
+            app.working_dir = Path(cli_paths[0])
+            app.refresh_files()
+        else:
+            app.add_paths(cli_paths, source_label="file(s) from the file manager")
 
     # Run
     root.mainloop()
