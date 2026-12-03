@@ -112,8 +112,7 @@ uninstall() {
     # Remove the Nemo right-click actions + "Open with" entries for the Sub Extractor
     # and the Media Processor
     local extract_item
-    for extract_item in "$HOME/.local/share/nemo/actions/docflix-extract.nemo_action" \
-                        "$HOME/.local/share/nemo/actions/docflix-extract-files.nemo_action" \
+    for extract_item in "$HOME/.local/share/nemo/actions/"docflix-*.nemo_action \
                         "$DESKTOP_DIR/docflix-extract.desktop" \
                         "$DESKTOP_DIR/docflix-media.desktop"; do
         if [[ -f "$extract_item" ]]; then
@@ -476,6 +475,49 @@ Extensions=mkv;mp4;avi;mov;wmv;flv;webm;ts;m2ts;mts;
 Quote=double
 EOF
     success "Nemo action created: Extract Subtitles… (right-click video files)"
+
+    # The other tools get their own top-level entries too (Tony, 12-03: separate
+    # entries, no submenu). Same two-file rule as above: a "dir" action and a
+    # by-extension action, because one action can't cover both.
+    #   nemo_tool_action <id> <menu name> <command> <icon> <extensions|-> <with folders: yes|no>
+    nemo_tool_action() {
+        local id="$1" name="$2" cmd="$3" icon="$4" exts="$5" dirs="$6"
+        if [[ "$exts" != "-" ]]; then
+            cat > "$NEMO_ACTIONS/docflix-$id-files.nemo_action" <<EOF
+[Nemo Action]
+Name=$name
+Comment=Docflix: open %N here
+Exec=$BIN_DIR/$cmd %F
+Icon-Name=$icon
+Selection=notnone
+Extensions=$exts
+Quote=double
+EOF
+        fi
+        if [[ "$dirs" == "yes" ]]; then
+            cat > "$NEMO_ACTIONS/docflix-$id.nemo_action" <<EOF
+[Nemo Action]
+Name=$name
+Comment=Docflix: open %N here
+Exec=$BIN_DIR/$cmd %F
+Icon-Name=$icon
+Selection=notnone
+Extensions=dir;
+Quote=double
+EOF
+        fi
+        success "Nemo action created: $name"
+    }
+    VIDEO_EXTS="mkv;mp4;avi;mov;wmv;flv;webm;ts;m2ts;mts;"
+    # Whisper also takes audio and a few more video types (whisper_subtitles.py's lists)
+    WHISPER_EXTS="${VIDEO_EXTS}m4v;mpg;mpeg;mp3;wav;flac;aac;ogg;m4a;opus;wma;"
+    # Names must not clash with Nemo's own items: plain "Rename…" already exists.
+    nemo_tool_action media   "Mux / Process…"        docflix-media   media-record            "$VIDEO_EXTS"     yes
+    nemo_tool_action scale   "Rescale…"              docflix-scale   view-fullscreen         "$VIDEO_EXTS"     yes
+    nemo_tool_action whisper "Transcribe (Whisper)…" docflix-whisper audio-input-microphone  "$WHISPER_EXTS"   yes
+    nemo_tool_action info    "Media Details…"        docflix-info    dialog-information      "$VIDEO_EXTS"     no
+    nemo_tool_action rename  "Rename (TVDB/TMDB)…"   docflix-rename  edit-find-replace       "$VIDEO_EXTS"     yes
+    nemo_tool_action subs    "Edit Subtitles…"       docflix-subs    accessories-text-editor "srt;ass;ssa;vtt;" no
 fi
 
 # Sub Extractor .desktop file (for "Open with" on video files)

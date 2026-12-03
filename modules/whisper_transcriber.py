@@ -455,7 +455,7 @@ class BatchTranscribeWorker(threading.Thread):
 # ── main GUI window ──────────────────────────────────────────────────────────
 
 
-def open_whisper_transcriber(app):
+def open_whisper_transcriber(app, initial_paths=None):
     """Open the Whisper Transcriber tool window."""
 
     win = tk.Toplevel(app.root)
@@ -900,7 +900,10 @@ def open_whisper_transcriber(app):
             paths = list(win.tk.splitlist(event.data))
         except Exception:
             paths = [p for p in (event.data or "").split() if p]
+        _add_paths(paths, "Dropped")
 
+    def _add_paths(paths, verb):
+        """Add media files and folders (folders scanned). Returns how many were new."""
         all_exts = WS_VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
         added = 0
         for p in paths:
@@ -917,8 +920,9 @@ def open_whisper_transcriber(app):
 
         if added:
             _rebuild_tree()
-            _status_var.set(f"Dropped {added} file(s) -- {len(_file_paths)} total")
-            _log_write(f"Dropped {added} file(s).", "info")
+            _status_var.set(f"{verb} {added} file(s) -- {len(_file_paths)} total")
+            _log_write(f"{verb} {added} file(s).", "info")
+        return added
 
     def _set_file_buttons_state(state: str):
         for btn in _file_btns:
@@ -1998,6 +2002,11 @@ def open_whisper_transcriber(app):
     win.update_idletasks()
     _log_write("Whisper Transcriber ready.", "info")
 
+    # Files/folders handed over at launch (Nemo's right-click "Transcribe…")
+    if initial_paths and not _add_paths(initial_paths, "Loaded"):
+        _log_write("No video or audio files in: " + ", ".join(
+            os.path.basename(str(p).rstrip('/')) or str(p) for p in initial_paths), "error")
+
 
 # ═══════════════════════════════════════════════════════════════════
 # Standalone launcher
@@ -2018,7 +2027,7 @@ def main():
     prefs = getattr(app, '_prefs', {})
     app._whisper_prefs = prefs.get('whisper_transcriber', {})
 
-    open_whisper_transcriber(app)
+    open_whisper_transcriber(app, initial_paths=[a for a in sys.argv[1:] if os.path.exists(a)])
     root.mainloop()
 
 

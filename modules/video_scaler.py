@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -279,7 +280,7 @@ def _build_scale_filter(target_w, target_h, backend_id=None):
 # Main tool window
 # ═══════════════════════════════════════════════════════════════════
 
-def open_video_scaler(app):
+def open_video_scaler(app, initial_paths=None):
     """Open the Docflix Media Rescale tool window."""
 
     win = tk.Toplevel(app.root)
@@ -2090,6 +2091,25 @@ def open_video_scaler(app):
             except Exception:
                 pass
 
+    def _collect_paths(paths):
+        """Video files from a mix of files and folders (folders scanned recursively)."""
+        collected = []
+        for p in paths:
+            p = p.strip()
+            if not p or os.path.basename(p).startswith('.'):
+                continue
+            if os.path.isfile(p) and Path(p).suffix.lower() in VIDEO_EXTENSIONS:
+                collected.append(p)
+            elif os.path.isdir(p):
+                for root_dir, dirs, fnames in os.walk(p):
+                    dirs[:] = [d for d in dirs if not d.startswith('.')]
+                    for fn in sorted(fnames):
+                        if fn.startswith('.'):
+                            continue
+                        if Path(fn).suffix.lower() in VIDEO_EXTENSIONS:
+                            collected.append(os.path.join(root_dir, fn))
+        return collected
+
     # ── Drag and drop ──
     if HAS_DND:
         try:
@@ -2124,22 +2144,7 @@ def open_video_scaler(app):
             def _on_drop(event):
                 raw = event.data
                 paths = _parse_drop_paths(raw)
-
-                collected = []
-                for p in paths:
-                    p = p.strip()
-                    if not p or os.path.basename(p).startswith('.'):
-                        continue
-                    if os.path.isfile(p) and Path(p).suffix.lower() in VIDEO_EXTENSIONS:
-                        collected.append(p)
-                    elif os.path.isdir(p):
-                        for root_dir, dirs, fnames in os.walk(p):
-                            dirs[:] = [d for d in dirs if not d.startswith('.')]
-                            for fn in sorted(fnames):
-                                if fn.startswith('.'):
-                                    continue
-                                if Path(fn).suffix.lower() in VIDEO_EXTENSIONS:
-                                    collected.append(os.path.join(root_dir, fn))
+                collected = _collect_paths(paths)
                 if collected:
                     _add_files_threaded(collected, source_label="via drag-and-drop")
 
@@ -2158,6 +2163,15 @@ def open_video_scaler(app):
     _log("Docflix Media Rescale ready -- add files and select a target resolution", 'INFO')
     _log("Tip: drag and drop video files onto this window", 'INFO')
 
+    # Files/folders handed over at launch (Nemo's right-click "Rescale…")
+    if initial_paths:
+        collected = _collect_paths(initial_paths)
+        if collected:
+            _add_files_threaded(collected, source_label="from the file manager")
+        else:
+            _log("No video files in: " + ", ".join(
+                os.path.basename(p.rstrip('/')) or p for p in initial_paths), 'WARNING')
+
 
 # ═══════════════════════════════════════════════════════════════════
 # Standalone launcher
@@ -2173,7 +2187,7 @@ def main():
         minsize=(750, 550),
     )
     app._standalone_mode = True
-    open_video_scaler(app)
+    open_video_scaler(app, initial_paths=[a for a in sys.argv[1:] if os.path.exists(a)])
     root.mainloop()
 
 
