@@ -862,8 +862,13 @@ def main():
         pass
     app = _App()
     app.root = root
-    w = open_remux(app, sys.argv[1] if len(sys.argv) > 1 else None)
+    w = open_remux(app)
     w.protocol("WM_DELETE_WINDOW", root.destroy)
+    # Everything handed over (Nemo's right-click "Remux…" passes the whole
+    # selection, e.g. a video plus the .mka to add), treated like a drop.
+    paths = [a for a in sys.argv[1:] if os.path.isfile(a)]
+    if paths:
+        w.after(50, lambda: w.add_paths(paths))
     root.mainloop()
 
 

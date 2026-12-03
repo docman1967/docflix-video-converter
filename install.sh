@@ -47,6 +47,7 @@ TOOL_CMDS=(
     "docflix-info:media_info"
     "docflix-trailer:trailer_downloader"
     "docflix-extract:sub_ripper"
+    "docflix-remux:remux"
 )
 
 #───────────────────────────────────────────────────────────────────────────────
@@ -512,7 +513,11 @@ EOF
     # Whisper also takes audio and a few more video types (whisper_subtitles.py's lists)
     WHISPER_EXTS="${VIDEO_EXTS}m4v;mpg;mpeg;mp3;wav;flac;aac;ogg;m4a;opus;wma;"
     # Names must not clash with Nemo's own items: plain "Rename…" already exists.
-    nemo_tool_action media   "Mux / Process…"        docflix-media   media-record            "$VIDEO_EXTS"     yes
+    # Remux takes files only (no folders): the video, plus any .mka/subtitle
+    # selected with it to add, so a mixed selection still shows the entry.
+    REMUX_EXTS="${VIDEO_EXTS}mka;srt;ass;ssa;vtt;sup;"
+    nemo_tool_action media   "Process…"              docflix-media   media-record            "$VIDEO_EXTS"     yes
+    nemo_tool_action remux   "Remux…"                docflix-remux   edit-cut                "$REMUX_EXTS"     no
     nemo_tool_action scale   "Rescale…"              docflix-scale   view-fullscreen         "$VIDEO_EXTS"     yes
     nemo_tool_action whisper "Transcribe (Whisper)…" docflix-whisper audio-input-microphone  "$WHISPER_EXTS"   yes
     nemo_tool_action info    "Media Details…"        docflix-info    dialog-information      "$VIDEO_EXTS"     no
@@ -611,6 +616,7 @@ echo "    • docflix-scale    Docflix Media Rescale"
 echo "    • docflix-whisper  Docflix Whisper Transcriber"
 echo "    • docflix-info    Docflix Media Details"
 echo "    • docflix-extract  Docflix Sub Extractor  (Nemo: right-click a folder → Extract Subtitles…)"
+echo "    • docflix-remux    Docflix Remux  (Nemo: right-click a video → Remux…)"
 echo ""
 echo "  To uninstall:"
 echo "    $SCRIPT_DIR/install.sh --uninstall"
