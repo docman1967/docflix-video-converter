@@ -522,7 +522,8 @@ EOF
     nemo_tool_action whisper "Transcribe (Whisper)…" docflix-whisper audio-input-microphone  "$WHISPER_EXTS"   yes
     nemo_tool_action info    "Media Details…"        docflix-info    dialog-information      "$VIDEO_EXTS"     no
     nemo_tool_action rename  "Rename (TVDB/TMDB)…"   docflix-rename  edit-find-replace       "$VIDEO_EXTS"     yes
-    nemo_tool_action subs    "Edit Subtitles…"       docflix-subs    accessories-text-editor "srt;ass;ssa;vtt;" no
+    # On a video it opens the video's own subtitle tracks (pick one; CC and bitmap/OCR too).
+    nemo_tool_action subs    "Edit Subtitles…"       docflix-subs    accessories-text-editor "srt;ass;ssa;vtt;$VIDEO_EXTS" no
 fi
 
 # Sub Extractor .desktop file (for "Open with" on video files)

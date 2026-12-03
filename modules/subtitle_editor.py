@@ -4526,9 +4526,32 @@ def open_standalone_subtitle_editor(app, auto_video=None, auto_stream=None, auto
 
             editor.after(50, _check_extract)
 
+        def _open_dir():
+            """Where File → Open starts: the folder of what's open now, else the
+            last folder opened from (remembered across sessions). Without one,
+            zenity starts in "Recent" (Tony, 12-03)."""
+            tmp = tempfile.gettempdir()
+            for p in (video_source[0], current_path[0]):
+                if p and not str(p).startswith(tmp):
+                    d = os.path.dirname(os.path.abspath(str(p)))
+                    if os.path.isdir(d):
+                        return d
+            d = (load_module_prefs('subtitle_editor') or {}).get('last_open_dir')
+            return d if d and os.path.isdir(d) else None
+
+        def _remember_dir(path):
+            # ⚠️ save_module_prefs writes BOTH stores (see the OCR prompt above).
+            try:
+                _se = load_module_prefs('subtitle_editor') or {}
+                _se['last_open_dir'] = os.path.dirname(os.path.abspath(path))
+                save_module_prefs('subtitle_editor', _se)
+            except Exception:
+                pass
+
         def do_open_file():
             path = ask_open_file(
                 parent=editor,
+                initialdir=_open_dir(),
                 title="Open Subtitle or Video File",
                 filetypes=[
                     ('Subtitle files', '*.srt *.ass *.ssa *.vtt *.sub *.idx'),
@@ -4540,6 +4563,7 @@ def open_standalone_subtitle_editor(app, auto_video=None, auto_stream=None, auto
                 return
             if not _ok_to_replace_work("opening another file"):
                 return
+            _remember_dir(path)
             ext = Path(path).suffix.lower()
             if ext in VIDEO_EXTENSIONS or ext == '.idx':
                 load_video_subtitle(path)
@@ -8996,6 +9020,7 @@ def open_standalone_subtitle_editor(app, auto_video=None, auto_stream=None, auto
         _start_path = getattr(app, '_open_file_on_start', None)
         if _start_path and os.path.isfile(_start_path):
             def _auto_open():
+                _remember_dir(_start_path)
                 ext = Path(_start_path).suffix.lower()
                 if ext in VIDEO_EXTENSIONS:
                     load_video_subtitle(_start_path)
